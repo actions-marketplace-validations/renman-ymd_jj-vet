@@ -4,6 +4,7 @@
 
 use log.nu [warn]
 use policy.nu [runs-nu]
+use tools.nu [JJ GIT]
 
 # Variables `nix develop` itself leaves alone: they describe the build sandbox,
 # not the tools.
@@ -28,14 +29,14 @@ export def resolve [
     return (on-path $"the policy names the devShell ($cfg.toolchain), and Nix is not installed here")
   }
 
-  let ref = (absolute-ref $cfg.toolchain $root)
-  let saved = ($state | path join "toolchain" $"(key $ref).json")
+  let flake = (locate $cfg.toolchain $root)
+  let saved = ($state | path join "toolchain" $"($flake.key).json")
   let vars = (if (not $fresh) and ($saved | path exists) {
     open $saved
   } else {
-    warn-on-copy $cfg.toolchain $ref
+    warn-on-copy $cfg.toolchain $flake.ref
     let r = (
-      ^nix --extra-experimental-features "nix-command flakes" print-dev-env --json $ref
+      ^nix --extra-experimental-features "nix-command flakes" print-dev-env --json $flake.ref
       | complete
     )
     if $r.exit_code != 0 {
@@ -70,9 +71,36 @@ def on-path [note: string]: nothing -> record {
   { kind: "path", ref: null, env: {}, hash: "", note: $note }
 }
 
-# A reference starting with `.` is relative to the repository root. Nix reads a
-# bare absolute path as git+file when it sits in a git work tree, copying only
-# tracked files, and as path: otherwise, copying the whole directory.
+# What Nix is given for the policy's reference, and the key its environment is
+# remembered under. A reference starting with `.` is relative to the repository
+# root. Nix reads a bare absolute path as git+file when it sits in a git work
+# tree, copying only tracked files, and as path: otherwise, copying the whole
+# directory. A jj repository without .git keeps its tracked files in jj's git
+# store, so the flake is read from there instead, at the working copy's commit.
+def locate [given: string, root: string]: nothing -> record {
+  let path_ref = (absolute-ref $given $root)
+  let as_path = { ref: $path_ref, key: (key $path_ref (flake-files $path_ref)) }
+  let dir = ($path_ref | split row "#" | first)
+  let rel = (try { $dir | path relative-to ($root | path expand) } catch { null })
+  if (
+    not ($given | str starts-with ".") or $rel == null
+    or ($given | split row "#" | first | str contains "?")
+    or (in-git-tree $dir) or not ($root | path join ".jj" | path exists)
+  ) {
+    return $as_path
+  }
+  let store = (jj-store $root)
+  if $store == null { return $as_path }
+
+  let query = (["allRefs=1"] ++ (if $rel == "" { [] } else { [$"dir=($rel | url encode)"] }) | str join "&")
+  let url = $"git+file://($store.dir | url encode)"
+  let fragment = ($given | split row "#" | skip 1)
+  {
+    ref: ([$"($url)?rev=($store.commit)&($query)"] ++ $fragment | str join "#")
+    key: (key ([$"($url)?($query)"] ++ $fragment | str join "#") [(tree-of $store $rel)])
+  }
+}
+
 def absolute-ref [given: string, root: string]: nothing -> string {
   if not ($given | str starts-with ".") { return $given }
   let parts = ($given | split row "#")
@@ -80,7 +108,26 @@ def absolute-ref [given: string, root: string]: nothing -> string {
   [$dir] ++ ($parts | skip 1) | str join "#"
 }
 
-# In a jj repository without .git, that whole directory includes .jj/.
+# jj's git store and the working copy's commit in it, or null where jj cannot
+# say, as in a repository with another backend.
+def jj-store [root: string]: nothing -> any {
+  let dir = (^$JJ --ignore-working-copy -R $root git root | complete)
+  let commit = (^$JJ --ignore-working-copy -R $root log --no-pager --no-graph -r @ -T commit_id | complete)
+  if $dir.exit_code != 0 or $commit.exit_code != 0 { return null }
+  { dir: ($dir.stdout | str trim), commit: ($commit.stdout | str trim) }
+}
+
+# The flake directory's tree at that commit, so that a file the flake imports
+# from beside it counts as much as flake.nix; the commit itself where git
+# cannot say.
+def tree-of [store: record, rel: string]: nothing -> string {
+  let r = (try {
+    ^$GIT -C $store.dir rev-parse --verify --quiet $"($store.commit):($rel)" | complete
+  } catch { null })
+  if $r != null and $r.exit_code == 0 { $"tree ($r.stdout | str trim)" } else { $"commit ($store.commit)" }
+}
+
+# Where jj's git store could not be used, that whole directory includes .jj/.
 def warn-on-copy [given: string, ref: string]: nothing -> nothing {
   let dir = ($ref | split row "#" | first)
   if not (($dir | path join ".jj") | path exists) or (in-git-tree $dir) { return }
@@ -95,16 +142,17 @@ def in-git-tree [dir: string]: nothing -> bool {
   | any { |p| $p | path exists }
 }
 
+def key [ref: string, inputs: list<string>]: nothing -> string {
+  [$ref $nu.os-info.name $nu.os-info.arch ...$inputs] | str join "\n" | hash sha256 | str substring 0..15
+}
+
 # The flake's own files are what can change the shell, and its lock pins the
 # rest; --no-cache evaluates it again regardless.
-def key [ref: string]: nothing -> string {
+def flake-files [ref: string]: nothing -> list<string> {
   let dir = ($ref | split row "#" | first)
-  let files = (
-    ["flake.nix" "flake.lock"]
-    | each { |f| $dir | path join $f }
-    | each { |f| if ($f | path exists) { open --raw $f | hash sha256 } else { "absent" } }
-  )
-  [$ref $nu.os-info.name $nu.os-info.arch ...$files] | str join "\n" | hash sha256 | str substring 0..15
+  ["flake.nix" "flake.lock"]
+  | each { |f| $dir | path join $f }
+  | each { |f| if ($f | path exists) { open --raw $f | hash sha256 } else { "absent" } }
 }
 
 export def apply [cfg: record, tc: record]: nothing -> record {

@@ -172,6 +172,98 @@ cache = false
     }
 
     {
+      name: "without .git, a devShell in a subdirectory is read from jj's git store at @"
+      skip: {|ctx| no-nix-here }
+      run: {|ctx|
+        let shell = (stub-shell $ctx.dir false)
+        let work = (jj-policy-repo ($ctx.dir | path join "repo") (shell-policy))
+
+        with-env { PATH: ($env.PATH | prepend $shell.bin) } {
+          let r = (jj-vet $work [vet])
+          assert-ok $r "the check passes in the devShell"
+          let store = (jj-ok $work [git root])
+          (assert-eq (asked-for $shell.calls)
+            $"git+file://($store)?rev=(commit-of $work '@')&allRefs=1&dir=nix#ci"
+            "Nix reads the working copy's commit from jj's store, in the flake's directory")
+          assert-not-in "path flake" $r.out "and nothing warns about copying a directory"
+        }
+      }
+    }
+
+    {
+      name: "without .git, a devShell at the root is read from jj's git store, not copied with .jj/"
+      skip: {|ctx| no-nix-here }
+      run: {|ctx|
+        let shell = (stub-shell $ctx.dir false)
+        let work = (jj-policy-repo ($ctx.dir | path join "repo") (shell-policy ".#ci"))
+
+        with-env { PATH: ($env.PATH | prepend $shell.bin) } {
+          let r = (jj-vet $work [vet])
+          assert-ok $r "the check passes in the devShell"
+          let store = (jj-ok $work [git root])
+          (assert-eq (asked-for $shell.calls) $"git+file://($store)?rev=(commit-of $work '@')&allRefs=1#ci"
+            "Nix reads the working copy's whole tree from jj's store")
+          assert-not-in "path flake" $r.out "and nothing warns about copying the repository"
+        }
+      }
+    }
+
+    {
+      name: "a devShell read from jj's store is read again when its flake's directory changes"
+      skip: {|ctx| no-nix-here }
+      run: {|ctx|
+        let shell = (stub-shell $ctx.dir false)
+        let work = (jj-policy-repo ($ctx.dir | path join "repo") (shell-policy))
+        write-files $work { "nix/flake.nix": "{ outputs = _: { }; }\n", "nix/shells.nix": "{ }\n" }
+
+        with-env { PATH: ($env.PATH | prepend $shell.bin) } {
+          assert-ok (jj-vet $work [vet]) "the first run passes"
+          assert-eq (recorded $shell.calls | length) 1 "Nix was asked once"
+
+          write-files $work { "README.md": "elsewhere\n" }
+          assert-ok (jj-vet $work [vet]) "a run after a change outside the flake's directory passes"
+          assert-eq (recorded $shell.calls | length) 1 "from the environment it remembered"
+
+          write-files $work { "nix/shells.nix": "{ changed = true; }\n" }
+          assert-ok (jj-vet $work [vet]) "a run after a file beside flake.nix changed passes"
+          assert-eq (recorded $shell.calls | length) 2 "having asked Nix again"
+        }
+      }
+    }
+
+    {
+      name: "a devShell outside the repository is a path flake, as Nix would read it"
+      skip: {|ctx| no-nix-here }
+      run: {|ctx|
+        let shell = (stub-shell $ctx.dir false)
+        let work = (jj-policy-repo ($ctx.dir | path join "repo") (shell-policy "../shared#ci"))
+
+        with-env { PATH: ($env.PATH | prepend $shell.bin) } {
+          assert-ok (jj-vet $work [vet]) "the check passes in the devShell"
+          (assert-eq (asked-for $shell.calls) $"($ctx.dir | path join 'shared' | path expand)#ci"
+            "Nix is given the directory's absolute path")
+        }
+      }
+    }
+
+    {
+      name: "in a colocated repository a relative devShell stays a path, which Nix reads through git"
+      skip: {|ctx| no-nix-here }
+      run: {|ctx|
+        let shell = (stub-shell $ctx.dir false)
+        let work = (jj-colocated ($ctx.dir | path join "repo"))
+        policy $work (shell-policy)
+        git-commit $work "feat: policy" {}
+
+        with-env { PATH: ($env.PATH | prepend $shell.bin) } {
+          assert-ok (jj-vet $work [vet]) "the check passes in the devShell"
+          (assert-eq (asked-for $shell.calls) $"($work | path join 'nix' | path expand)#ci"
+            "Nix is given the directory's absolute path")
+        }
+      }
+    }
+
+    {
       name: "--only runs the named checks and no others"
       run: {|ctx|
         let work = (jj-policy-repo ($ctx.dir | path join "repo") ((header) + (passing-check) + (failing-check)))
@@ -359,11 +451,8 @@ def no-nix-here []: nothing -> any {
   if (is-windows) { "Nix does not run on Windows, which always uses PATH" } else { null }
 }
 
-def shell-policy []: nothing -> string {
-  r#'
-[jj-vet]
-version = 1
-toolchain = "./nix#ci"
+def shell-policy [toolchain: string = "./nix#ci"]: nothing -> string {
+  $"[jj-vet]\nversion = 1\ntoolchain = \"($toolchain)\"\n" + r#'
 
 [checks.inside]
 command = "if $env.JJ_VET_TEST_SHELL? != 'yes' { exit 1 }"
@@ -400,4 +489,9 @@ def stub-shell [dir: string, fails: bool]: nothing -> record {
   }
   make-executable $bin "nix"
   { bin: $bin, calls: $calls }
+}
+
+# The flake reference of the stub's last call, percent-decoded as Nix reads it.
+def asked-for [calls: string]: nothing -> string {
+  recorded $calls | last | split row " " | last | url decode
 }

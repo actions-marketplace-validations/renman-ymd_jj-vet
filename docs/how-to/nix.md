@@ -30,38 +30,32 @@ root of the repository; any other, such as `github:owner/repo#ci`, is passed to
 Nix as it is.
 
 jj-vet reads the devShell's environment once, with `nix print-dev-env`, and
-reuses it until the flake's `flake.nix` or `flake.lock` changes, or until you
-pass `--no-cache`. The environment is part of each check's identity in the
-cache, so updating `flake.lock` forgets exactly the passes that ran with the
-old tools.
+reuses it until the flake changes, or until you pass `--no-cache`. The
+environment is part of each check's identity in the cache, so updating
+`flake.lock` forgets exactly the passes that ran with the old tools.
 
-### Keep the devShell in a flake of its own
+What counts as a change depends on where the flake is:
 
-In a jj repository that is not colocated, a flake at the root of the
-repository has no `.git` to tell Nix which files to copy, so Nix copies the
-whole directory into its store, `.jj/` included, each time it changes. jj-vet
-warns when that is about to happen. A small flake in a subdirectory avoids it:
+- For a flake inside a jj repository that is not colocated, a change to any
+  file jj tracks in the flake's directory: any tracked file for `.#ci`, only
+  those under `nix/` for `./nix#ci`.
+- Anywhere else, a change to the flake's `flake.nix` or `flake.lock`. A
+  devShell defined in a file the flake imports needs `--no-cache` after you
+  edit that file.
 
-```nix
-# nix/flake.nix
-{
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+### In a jj repository that is not colocated
 
-  outputs = { nixpkgs, ... }:
-    let
-      forAllSystems = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
-    in
-    {
-      devShells = forAllSystems (system:
-        let pkgs = nixpkgs.legacyPackages.${system}; in {
-          ci = pkgs.mkShellNoCC { packages = [ pkgs.shellcheck pkgs.shfmt ]; };
-        });
-    };
-}
-```
+Nix reads a flake inside a git work tree through git, copying only the files
+git tracks, and any other flake as a plain directory, copying all of it. A jj
+repository that is not colocated has no `.git`, so jj-vet hands Nix the
+repository's own git store instead, the one `jj git root` prints, at the
+working copy's commit. Nix copies only the files jj tracks: never `.jj/`, nor
+anything jj ignores. A flake that needs an ignored file therefore cannot be
+evaluated, and the checks run from `PATH`, with Nix's error in the warning.
 
-with `toolchain = "./nix#ci"` in the policy. A colocated repository, or a git
-repository, does not have this problem: Nix copies only the files git tracks.
+A reference to a directory outside the repository is still read as a plain
+directory. [Decision 0008](../adr/0008-a-relative-toolchain-is-read-from-jjs-git-store.md)
+records why.
 
 ### In GitHub Actions
 

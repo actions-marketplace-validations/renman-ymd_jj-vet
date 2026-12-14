@@ -39,7 +39,7 @@ repository around it.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `version` | integer | `1` | The policy format. A value above 1 prints a warning and is read as version 1. |
-| `toolchain` | string | none | A flake reference to a devShell. Where Nix is installed, every check, `skip-if`, `requires` lookup and the bootstrap run in it. A reference starting with `.` is resolved from the repository root. Must be a non-empty string. |
+| `toolchain` | string | none | A flake reference to a devShell. Where Nix is installed, every check, `skip-if`, `requires` lookup and the bootstrap run in it. A reference starting with `.` is resolved from the repository root and, in a jj repository without `.git`, read from jj's git store at the working copy's commit. Must be a non-empty string. |
 
 ```toml
 [jj-vet]
