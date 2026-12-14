@@ -1,6 +1,6 @@
 use tools.nu [JJ]
 
-export const VERSION = "2.3.0"
+export const VERSION = "2.4.0"
 
 # The latest Nushell release and the two minors before it: moved forward as
 # Nushell releases, since it promises nothing between minors.
