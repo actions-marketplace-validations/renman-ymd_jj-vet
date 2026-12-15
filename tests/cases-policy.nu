@@ -336,6 +336,27 @@ cache = false
     }
 
     {
+      name: "a tip check over a branch that merged its base in sees the branch's own changes"
+      run: {|ctx|
+        let log = ($ctx.dir | path join "files.log")
+        let work = (jj-policy-repo ($ctx.dir | path join "repo") (
+          (header) + (files-check $log 'root-glob:"**/*.txt"')
+        ))
+        jj-ok $work [new -m "feat: main side"]
+        write-files $work { "main.txt": "main\n" }
+        jj-ok $work [bookmark create main -r "@"]
+        jj-ok $work [new -m "feat: branch" "@-"]
+        write-files $work { "branch.txt": "branch\n" }
+        jj-ok $work [new -m "merge main into the branch" "@" "main"]
+        write-files $work { "merge.txt": "merge\n" }
+
+        assert-ok (jj-vet $work [vet --stage ci -r "main..@"]) "vet passes over the merge"
+        (assert-eq (recorded-paths $log | sort) ["branch.txt" "merge.txt"]
+          "and the check saw what the branch and the merge changed, not what main brought in")
+      }
+    }
+
+    {
       name: "requires and skip-if skip a check, and --strict fails it instead"
       run: {|ctx|
         let work = (jj-policy-repo ($ctx.dir | path join "repo") ((header) + r#'

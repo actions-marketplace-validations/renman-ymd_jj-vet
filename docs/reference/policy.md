@@ -145,6 +145,9 @@ in the tree:
 - with `scope = "tip"`, the paths changed anywhere in the range being checked,
   so a check on the tip of a three-commit stack sees the changes of all three.
 
+A merge counts only what it changes itself, not what it merges in: a branch
+that merged its base in is seen with its own changes, not the base's.
+
 Deleted paths are included, so a command handed `$files` should not assume
 each one exists. A rename lists only the new path. With no `paths`, nothing is
 passed and the check always runs.
