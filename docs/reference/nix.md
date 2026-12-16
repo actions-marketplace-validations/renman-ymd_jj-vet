@@ -37,7 +37,7 @@ pkgs.jj-vet.override { jujutsu = pkgs.jujutsu; }
 ```
 
 The version is the release in `lib/version.nu` followed by the date of the
-flake's last change, as in `2.4.0-unstable-2026-12-14`.
+flake's last change, as in `2.4.1-unstable-2026-12-15`.
 
 ### `shellHook`
 

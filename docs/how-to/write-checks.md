@@ -135,10 +135,46 @@ command = "for bin in [my_program] { if not ($bin | path exists) { error make --
 
 If `build` fails, `executables` still runs, and reports the missing file.
 
+## Keep a check inside its copy
+
+The copy a revision is checked in sits inside your repository: under
+`.jj/run/` in a jj repository, under `.git/jj-vet/shadow/.jj/run/` in a git
+one. [How a run works](../explanation/how-it-runs.md#the-copies-sit-inside-the-repository)
+explains why. A check that looks outside its copy finds your working copy,
+which is not the commit being checked.
+
+Install what a check needs beyond the commit's own files with `[bootstrap]`. A
+tool that searches parent directories looks in your working copy for whatever
+the copy lacks: Node resolves a package missing from the copy's `node_modules`
+from yours, and the check can pass on a dependency the commit does not declare.
+
+Reach the commit through jj. It sets `JJ_COMMIT_ID` to the commit being
+checked, and `jj git root` prints the git store that holds it, in every kind of
+repository. This check builds the commit's flake from its tracked files:
+
+```toml
+[checks.build]
+command = '''
+^nix build --no-link $"git+file://(^jj --ignore-working-copy git root)?rev=($env.JJ_COMMIT_ID)&allRefs=1"
+'''
+requires = ["nix", "jj"]
+```
+
+`nix build .` works only in a jj repository without `.git`. In a git or
+colocated repository, Nix finds the copy inside a git repository that does not
+track it, and stops. A tool that needs a git repository runs in the working
+copy, below.
+
+In a git repository every file of the copy is inside `.git`, so a tool with a
+rule about such paths applies it to all of them. Vite lists `**/.git/**` among
+the default entries of `server.fs.deny`. Set the rule without that entry in the
+configuration the check runs with.
+
 ## Run a check in the working copy
 
 Tools that need a git repository, such as pre-commit, lefthook and hk, cannot
-run in the copies jj-vet makes, which are plain directories. Give them
+run in the copies jj-vet makes: in a git repository git refuses to work there,
+and in a jj repository the copy is not a git working tree of its own. Give them
 `workspace = true`, and they run in your working copy:
 
 ```toml

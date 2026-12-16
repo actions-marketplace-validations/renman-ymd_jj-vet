@@ -53,9 +53,17 @@ export def description [commit: string]: nothing -> string {
   ^$JJ --ignore-working-copy log --no-pager --no-graph -r $commit -T 'description'
 }
 
+# Revision by revision: `jj diff -r` refuses a range that a merge from outside
+# leaves a gap in, and a merge's own diff leaves out the side it merged in.
 export def changed-files [revset: string, filesets: list<string> = []]: nothing -> list<string> {
+  let matching = ($filesets | each { |f| "(" + $f + ")" } | str join " | ")
+  let diff = (if ($filesets | is-empty) { "self.diff()" } else {
+    'self.diff("' + ($matching | str replace --all '\' '\\' | str replace --all '"' '\"') + '")'
+  })
   let r = (
-    ^$JJ --ignore-working-copy diff --no-pager -r $revset --name-only ...$filesets | complete
+    ^$JJ --ignore-working-copy log --no-pager --no-graph -r $revset
+        -T ($diff + '.files().map(|f| f.path().display() ++ "\n").join("")')
+    | complete
   )
   if $r.exit_code != 0 {
     error make --unspanned {
@@ -64,7 +72,7 @@ export def changed-files [revset: string, filesets: list<string> = []]: nothing 
       help: $"jj said: ($r.stderr | str trim)"
     }
   }
-  $r.stdout | lines | where { |l| ($l | str trim) != "" }
+  $r.stdout | lines | where { |l| ($l | str trim) != "" } | sort | uniq
 }
 
 # A deletion publishes no code, so it carries no target to check.

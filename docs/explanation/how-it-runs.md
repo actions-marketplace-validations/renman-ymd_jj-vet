@@ -30,11 +30,10 @@ Description checks need no checkout at all: the description comes from
 
 What remains goes to a single `jj run --ignore-changes` call over all the
 revisions that still have work. `jj run` checks each revision out into a copy
-under `.jj/run/` and starts jj-vet inside it, which runs that revision's
-checks one after another, in the order the policy declares them.
+and starts jj-vet inside it, which runs that revision's checks one after
+another, in the order the policy declares them.
 
-Your working copy is never touched and never has to be clean. No colocated git
-repository is involved.
+Your working copy is never touched and never has to be clean.
 
 The copy holds tracked files only: no `node_modules`, no `target/`, no
 virtual environment. That is what `[bootstrap]` is for. It runs in the copy
@@ -51,6 +50,41 @@ repository. Give those checks `workspace = true`, and they run in your working
 copy instead. They then describe your working copy, not the commit being
 checked. Under git, `workspace = true` means a real git working tree, which is
 where those tools work best.
+
+## The copies sit inside the repository
+
+jj puts its copies in `.jj/run/` of the jj repository it runs in. In a git
+repository, that is the one jj-vet keeps inside `.git` (see
+[jj-vet in a git repository](git-repositories.md)):
+
+| Repository | A check runs in |
+| --- | --- |
+| jj, colocated or not | `.jj/run/default/<slot>/working_copy` |
+| git | `.git/jj-vet/shadow/.jj/run/default/<slot>/working_copy` |
+
+A copy therefore sits below your working copy, inside a version control
+system's own directory, and what a tool finds by looking beyond the copy comes
+from your repository:
+
+- A tool that searches parent directories for what the copy lacks, as Node
+  does for `node_modules`, finds it in your working copy, untracked files
+  included. The check can then pass on files the commit does not have.
+- In a git repository, git refuses to work in the copy, and a tool with a rule
+  about paths inside `.git` applies it to every file there. Vite's dev server
+  refuses to serve them, for example.
+- In a colocated jj repository, git in the copy reports on your working tree,
+  uncommitted changes included.
+- In either of those two, Nix does not read the copy as a flake, since the git
+  repository around it does not track it.
+
+Only in a jj repository without `.git` is the copy a directory that git does
+not see. [Write checks](../how-to/write-checks.md#keep-a-check-inside-its-copy)
+shows checks that work in every kind of repository, and
+[Decision 0009](../adr/0009-in-a-git-repository-checks-run-inside-git.md)
+explains why the copies stay where they are.
+
+jj keeps the copies between runs, one per slot, up to the most jobs a run has
+used, with whatever the checks built in them.
 
 ## Failures stop the run at the broken commit
 
