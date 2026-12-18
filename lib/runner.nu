@@ -91,7 +91,6 @@ export def execute [
     bootstrap: (if $cfg.bootstrap == null { null } else {
       $cfg.bootstrap | insert argv (toolchain argv $cfg.bootstrap.command [] true false)
     })
-    marker_dir: ($repo.jj_root | path join ".jj" "jj-vet" "bootstrap")
     cache_dir: $cache_dir
     results_dir: ($scratch | path join "results")
     verbose: $opts.verbose
@@ -204,7 +203,9 @@ def job [check: record, e: record]: nothing -> record {
 # The copy has no gitignored state, but is reused between invocations, so this
 # is paid once per fingerprint change, or toolchain change.
 def bootstrap [plan: record]: nothing -> bool {
-  let marker = ($plan.marker_dir | path join ($env.PWD | hash sha256 | str substring 0..15))
+  # jj deletes the slot's state directory whenever it empties the copy (first
+  # use, an interrupted run, --clean), so a record kept there goes with it.
+  let marker = ($env.JJ_WORKSPACE_ROOT | path dirname | path join "state" "jj-vet-bootstrap")
   let want = (
     ($plan.bootstrap.command | to json --raw)
     + $plan.toolchain.hash
@@ -223,7 +224,6 @@ def bootstrap [plan: record]: nothing -> bool {
     return false
   }
   verdict ($env.JJ_CHANGE_ID | str substring 0..7) "bootstrap" "pass" (fmt-duration $r.seconds)
-  mkdir ($marker | path dirname)
   $want | save --force --raw $marker
   true
 }

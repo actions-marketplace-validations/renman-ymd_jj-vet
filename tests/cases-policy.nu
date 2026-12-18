@@ -464,6 +464,43 @@ cache = false
         assert-eq (runs $log) 2 "and bootstraps again"
       }
     }
+
+    {
+      name: "bootstrap runs again in a copy jj emptied"
+      run: {|ctx|
+        let log = ($ctx.dir | path join "boot.log")
+        let work = (jj-policy-repo ($ctx.dir | path join "repo") ((header) + (r#'
+[bootstrap]
+command = '''
+"boot\n" | save --append --raw @LOG@
+touch deps.marker
+'''
+
+[checks.deps]
+command = '''
+if not ("deps.marker" | path exists) { exit 1 }
+'''
+cache = false
+'# | str replace "@LOG@" $"r#'($log)'#")))
+        write-files $work { ".gitignore": "deps.marker\n" }
+
+        assert-ok (jj-vet $work [vet]) "the first run passes"
+        assert-eq (runs $log) 1 "having bootstrapped once"
+
+        # What an interrupted run leaves behind: a slot without its tree state,
+        # which jj empties before it uses it again.
+        let slots = ($work | path join ".jj" "run" "default")
+        for slot in (ls $slots | where type == dir | get name) {
+          rm --force ($slot | path join "state" "tree_state")
+        }
+        assert-ok (jj-vet $work [vet]) "a run after an interrupted one passes"
+        assert-eq (runs $log) 2 "having bootstrapped the emptied copy"
+
+        rm --recursive $slots
+        assert-ok (jj-vet $work [vet]) "a run after the copies were deleted passes"
+        assert-eq (runs $log) 3 "having bootstrapped the new copy"
+      }
+    }
   ]
 }
 

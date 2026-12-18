@@ -38,8 +38,9 @@ Your working copy is never touched and never has to be clean.
 The copy holds tracked files only: no `node_modules`, no `target/`, no
 virtual environment. That is what `[bootstrap]` is for. It runs in the copy
 before the checks, and runs again only when its command, the toolchain, or one
-of its `fingerprint` files changes. `jj run` reuses copies between revisions and
-between runs, so an incremental build stays incremental.
+of its `fingerprint` files changes, or when jj has emptied the copy. `jj run`
+reuses copies between revisions and between runs, so an incremental build stays
+incremental.
 
 All checks of a revision share its copy, so a file written by one check is
 there for the next. A policy can rely on this to build once and then test the

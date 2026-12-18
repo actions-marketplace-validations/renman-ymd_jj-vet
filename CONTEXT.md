@@ -33,7 +33,7 @@ A private checkout of one revision, made by `jj run`, in which a check runs with
 _Avoid_: worktree, sandbox
 
 **Bootstrap**:
-The one command run inside an isolated copy before any check, repeated only when its fingerprint changes.
+The one command run inside an isolated copy before any check, repeated only when what it depends on changes or the copy has been emptied.
 _Avoid_: setup, install step
 
 **Toolchain**:

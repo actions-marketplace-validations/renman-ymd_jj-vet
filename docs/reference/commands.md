@@ -322,11 +322,11 @@ lines and anything below a scissors line. A skip is never a failure here.
 
 | Where | What |
 | --- | --- |
-| `.jj/jj-vet/` | the cache, bootstrap records, and the devShell environment cache |
-| `.jj/run/` | in a jj repository: the copies `jj run` makes, kept between runs |
+| `.jj/jj-vet/` | the cache and the devShell environment cache |
+| `.jj/run/` | in a jj repository: the copies `jj run` makes, kept between runs, and the bootstrap record of each (`default/<slot>/state/jj-vet-bootstrap`) |
 | the file `jj config path --repo` names | the rendered block of filesets and formatters |
 | `~/.config/jj/config.toml` | the aliases, with `install --write` only |
 | the file `jj config path --repo` names | the aliases, with `install --write --repo` only |
-| `.git/jj-vet/` | in a git repository: jj-vet's own jj repository (`shadow/`), the copies `jj run` makes in it (`shadow/.jj/run/`), and its state |
+| `.git/jj-vet/` | in a git repository: jj-vet's own jj repository (`shadow/`), the copies `jj run` makes in it (`shadow/.jj/run/`) with their bootstrap records, and its state |
 | `.git/hooks/pre-push`, `.git/hooks/commit-msg` | in a git repository, with `install` |
 | `refs/jj/keep/*` | in a git repository: refs jj creates for the commits it imports |
