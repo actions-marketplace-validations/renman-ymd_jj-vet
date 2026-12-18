@@ -79,8 +79,9 @@ flake export.
 | `fingerprint` | list of paths | `[]` | Files whose contents decide when the bootstrap runs again. Plain paths from the repository root, not filesets or globs. A missing file counts as a value of its own. |
 
 The bootstrap runs again in a copy when the command, the toolchain, or the
-contents of a fingerprint file change. Each copy keeps its own record, so a
-copy `jj run` has not used before runs it once.
+contents of a fingerprint file change. Each copy keeps its own record, which jj
+deletes whenever it empties the copy, after an interrupted run for example. A
+new or emptied copy runs the bootstrap once.
 
 ```toml
 [bootstrap]
